@@ -110,7 +110,7 @@ pub fn forget(path: &Path, plugin: &PluginId) -> std::io::Result<bool> {
     }
     if let Some(o) = doc.get_mut("openers").and_then(Value::as_object_mut) {
         let n = o.len();
-        o.retain(|_, v| !v.as_str().and_then(OpenerRef::parse).is_some_and(|r| r.plugin == name));
+        o.retain(|_, v| v.as_str().and_then(OpenerRef::parse).is_none_or(|r| r.plugin != name));
         changed |= o.len() != n;
     }
     if changed {

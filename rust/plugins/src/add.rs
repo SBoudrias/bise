@@ -1134,7 +1134,7 @@ pub fn main(args: &[String]) -> i32 {
         Request::Import { from, name: val("--name") }
     } else {
         let skip = ["--subdir"];
-        let pos: Vec<&String> = args.iter().enumerate().filter(|(i, a)| !a.starts_with("--") && !(*i > 0 && skip.contains(&args[i - 1].as_str()))).map(|(_, a)| a).collect();
+        let pos: Vec<&String> = args.iter().enumerate().filter(|(i, a)| !(a.starts_with("--") || *i > 0 && skip.contains(&args[i - 1].as_str()))).map(|(_, a)| a).collect();
         let [src] = pos.as_slice() else {
             eprintln!("{USAGE}");
             return 2;
