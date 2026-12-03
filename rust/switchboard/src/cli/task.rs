@@ -63,7 +63,7 @@ pub(super) fn task_req(rest: &[String]) -> Result<Task, String> {
             let (art, page, card) = (str_of(&o, "art"), str_of(&o, "page"), str_of(&o, "card"));
             let card = if card.is_empty() { None } else { Some(card.trim_start_matches('#').parse::<u64>().map_err(|_| MOVE_USAGE.to_string())?) };
             let one = [!art.is_empty(), !page.is_empty(), card.is_some()].iter().filter(|x| **x).count() == 1;
-            if !one || works.is_empty() == !o.contains_key("none") {
+            if !one || works.is_empty() != o.contains_key("none") {
                 return Err(MOVE_USAGE.into());
             }
             let page_ = !page.is_empty();

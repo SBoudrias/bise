@@ -96,8 +96,8 @@ fn eighty_columns() {
     let t = texts(&lines(&mut sc, &all, 80, 20, NOW).0);
     // the ended clock is the local zone's (the screen's own ahead, so
     // the test says the same on every machine, never a hardcoded hour)
-    let stopped = w::stopped_at(&ahead(NOW - 60 * MIN, NOW));
-    let ended = w::ended_at(&ahead(NOW - 30 * MIN, NOW));
+    let stopped = w::stopped_at(ahead(NOW - 60 * MIN, NOW));
+    let ended = w::ended_at(ahead(NOW - 30 * MIN, NOW));
     assert!(t.iter().any(|l| l.contains("◷ launch       check the build ") && l.contains(&stopped)), "{t:?}");
     assert!(t.iter().any(|l| l.contains("◷ sock-path    check the build ") && l.contains(&ended) && l.contains(&format!("· {}", w::runs(3)))), "{t:?}");
     // a name is a label, never cut with … (the detail line below may be)
