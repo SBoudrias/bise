@@ -105,6 +105,14 @@ export function modelGroups(models: readonly Model[]): { head: string; rows: Mod
   return out;
 }
 
+/** The groups a model picker offers — the TUI /model popup's rule (BISE-294): only the models
+ *  whose provider can run a turn now (an alias follows its target). A keyless provider's models
+ *  stay on settings · models (the roles select, L5: one 'set up first' pick from there) and a
+ *  typed id still opens its provider's setup (hold.ts). Pure. */
+export function readyGroups(models: readonly Model[]): { head: string; rows: Model[] }[] {
+  return modelGroups(models.filter((m) => m.key_ready !== false));
+}
+
 /** The catalog row a model id names (an alias resolved to its model). Pure. */
 export function modelOf(models: readonly Model[], id: string | null | undefined): Model | undefined {
   if (id == null || id === '') return undefined;

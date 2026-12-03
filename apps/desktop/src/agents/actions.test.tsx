@@ -6,7 +6,7 @@ import { hub_ev } from '@/proto/fixtures.gen';
 import type { CoreCmd, CorePort } from '@/shared/api';
 import { Store, StoreProvider } from '@/store';
 import { createRouter, RouterContext } from '@/app/router';
-import { defaultWords, effortsFor, hasChanges, modelChoices, modelGroups, modelOf, nameProblem, newCmd, renameAgent, setEffort, setModel } from './actions';
+import { defaultWords, effortsFor, hasChanges, modelChoices, modelGroups, modelOf, nameProblem, newCmd, readyGroups, renameAgent, setEffort, setModel } from './actions';
 import { AgentsScreen } from './AgentsScreen';
 import { askEntityAction } from '@/app/menus/actions';
 import { AgentSheet, NewAgentSheet } from './Tune';
@@ -291,6 +291,22 @@ describe('the catalog, pure', () => {
     expect(defaultWords(ms[0] as Model)).toBe('default for main and agents');
     expect(defaultWords(ms[1] as Model)).toBe('');
   });
+
+  it("readyGroups: a keyless provider's models leave the picker (BISE-294, the TUI /model rule); an alias follows its target", () => {
+    const ms: Model[] = [
+      { id: 'anthropic/claude-opus-5-5', label: 'opus 5.5', provider: 'Anthropic', short: '1M', provider_id: 'anthropic', key_ready: true },
+      { id: 'mistral/devstral-medium-latest', label: 'devstral medium', provider: 'Mistral', short: '128k', provider_id: 'mistral', key_ready: false },
+      // the hub puts the target's readiness on an alias's row too (emit.rs L5)
+      { id: 'devstral', label: 'devstral', provider: '', short: '= mistral/devstral-medium-latest', alias_of: 'mistral/devstral-medium-latest', key_ready: false },
+      { id: 'opus', label: 'opus', provider: '', short: '= anthropic/claude-opus-5-5', alias_of: 'anthropic/claude-opus-5-5', key_ready: true },
+    ];
+    // an undefined key_ready is not keyless: the hub only marks what it checked
+    expect(readyGroups([{ id: 'x/y', label: 'y', provider: 'X', short: '' }])).toHaveLength(1);
+    expect(readyGroups(ms).map((g) => [g.head, g.rows.map((m) => m.id)])).toEqual([
+      ['Anthropic', ['anthropic/claude-opus-5-5']],
+      ['aliases', ['opus']],
+    ]);
+  });
 });
 
 
@@ -318,7 +334,10 @@ describe('L5: a model whose provider has no key yet (amb-kit 6078b20c)', () => {
         </RouterContext>
       </StoreProvider>,
     );
-    fireEvent.click(v.getByTestId('agents.model.p99.pick.mistral/devstral-medium-latest'));
+    // BISE-294: a keyless provider's model is not in the list; a typed id still opens its setup
+    expect(v.queryByTestId('agents.model.p99.pick.mistral/devstral-medium-latest')).toBeNull();
+    fireEvent.change(v.getByTestId('agents.model.p99'), { target: { value: 'mistral/devstral-medium-latest' } });
+    fireEvent.click(v.getByTestId('agents.model.p99.set'));
     expect(cmds.filter((c) => c.cmd === 'model'), 'nothing sent before the key').toEqual([]);
     expect(router.get()).toEqual({ screen: 'settings', page: 'models' });
     releaseHeld();

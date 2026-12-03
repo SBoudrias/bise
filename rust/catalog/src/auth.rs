@@ -582,10 +582,18 @@ impl Keys<'_> {
     /// or it needs none (a local server). The model pickers list only
     /// these providers' models.
     pub fn ready(&self, p: &Provider) -> bool {
+        p.chats() && self.ready_voice(p)
+    }
+
+    /// `p`'s own calls can run now — a chat turn's rule without the
+    /// chats flag, for the stt providers (`bise models`' voice list,
+    /// BISE-294): a key found where the harness finds it, a sign-in
+    /// provider signed in, or none needed.
+    pub fn ready_voice(&self, p: &Provider) -> bool {
         if p.signs_in() {
-            return p.needs.is_empty() && p.chats() && self.signed_in(p);
+            return p.needs.is_empty() && self.signed_in(p);
         }
-        p.needs.is_empty() && p.chats() && (!p.key_command().is_empty() || p.key_env.is_empty() || self.for_provider(p).is_some())
+        p.needs.is_empty() && (!p.key_command().is_empty() || p.key_env.is_empty() || self.for_provider(p).is_some())
     }
 
     /// `p` signs in (`auth = "chatgpt"`) and is signed in (auth.json has

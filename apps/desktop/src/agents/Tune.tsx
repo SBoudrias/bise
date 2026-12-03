@@ -10,7 +10,7 @@ import { pages } from '@/proto/words_pages.gen';
 import type { SheetField } from './sheet';
 import type { Agent } from '@/proto';
 import { useAgents, useCoreEvent, useModels, useStore, useWorktrees, type Ev } from '@/store';
-import { defaultWords, EFFORTS, effortsFor, hasChanges, modelGroups, modelOf, nameProblem, newAgent, renameAgent, setEffort } from './actions';
+import { defaultWords, EFFORTS, effortsFor, hasChanges, modelOf, nameProblem, newAgent, readyGroups, renameAgent, setEffort } from './actions';
 import { modelOrSetup } from '@/settings';
 import { useRouter } from '@/app/router';
 import { useKeptText } from '@/app/keep';
@@ -82,7 +82,7 @@ export function AgentSheet({ project, a, field, onClose, onRenamed }: { project:
     setPick0(m === undefined ? undefined : { to: m, from: runs });
   };
   const current = picked ?? runs;
-  const groups = modelGroups(models);
+  const groups = readyGroups(models);
   const efforts = effortsFor(models, current);
   const pick = (m: string) => {
     refusal.clear();

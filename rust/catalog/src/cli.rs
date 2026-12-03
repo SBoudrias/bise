@@ -26,6 +26,11 @@ pub fn key_state(p: &Provider, keys: &Keys, home: Option<&Path>) -> String {
     if !p.needs.is_empty() {
         return format!("not usable yet ({})", p.needs);
     }
+    // a sign-in provider (the ChatGPT plan) runs a turn only signed in:
+    // bise's own sign-in, never another tool's (codex's login is codex's)
+    if p.signs_in() {
+        return keys.source(p, home).unwrap_or_else(|| format!("no sign-in yet ('{} login {}')", CLI, p.id));
+    }
     if !p.key_command().is_empty() {
         return crate::KEY_COMMAND_STATE.into();
     }
@@ -103,17 +108,22 @@ fn key_state_styled(st: &Style, p: &Provider, keys: &Keys, home: Option<&Path>) 
     }
 }
 
-/// The providers that transcribe and their voice models.
-/// Whether it listed a provider.
-fn voice_list(st: &Style, o: &mut String, c: &Catalog, hit: &dyn Fn(&str) -> bool, keys: &Keys, home: Option<&Path>) -> bool {
+/// The providers that transcribe and their voice models (the chat
+/// listing's rule, BISE-294: a provider that cannot run a call keeps
+/// its line but its models wait for `--all`). Whether it listed a
+/// provider.
+fn voice_list(st: &Style, o: &mut String, c: &Catalog, hit: &dyn Fn(&str) -> bool, keys: &Keys, home: Option<&Path>, all: bool) -> bool {
     let mut block = String::new();
     for p in c.stt_providers() {
         let p_hit = hit(&p.id) || hit(&p.name) || hit("voice") || hit("stt");
-        let models: Vec<_> = c
+        let mut models: Vec<_> = c
             .models
             .iter()
             .filter(|m| m.provider == p.id && m.stt && (p_hit || hit(&m.name())))
             .collect();
+        if !(all || keys.ready_voice(p)) {
+            models.clear();
+        }
         if !p_hit && models.is_empty() {
             continue;
         }
@@ -131,12 +141,15 @@ fn voice_list(st: &Style, o: &mut String, c: &Catalog, hit: &dyn Fn(&str) -> boo
 }
 
 /// The whole listing, pure (tests).
-pub fn render(s: &Setup, filter: Option<&str>, keys: &Keys, home: Option<&Path>) -> String {
-    render_styled(s, filter, keys, home, &Style::PLAIN)
+pub fn render(s: &Setup, filter: Option<&str>, keys: &Keys, home: Option<&Path>, all: bool) -> String {
+    render_styled(s, filter, keys, home, &Style::PLAIN, all)
 }
 
-/// The listing in a style (BISE-285: colors on a terminal).
-pub fn render_styled(s: &Setup, filter: Option<&str>, keys: &Keys, home: Option<&Path>, st: &Style) -> String {
+/// The listing in a style (BISE-285: colors on a terminal). BISE-294,
+/// the /model popup's rule: a provider that cannot run a turn now (no
+/// key, no sign-in) keeps its line — where its key comes from — but its
+/// models wait for `--all`; a listed model is one a turn can run.
+pub fn render_styled(s: &Setup, filter: Option<&str>, keys: &Keys, home: Option<&Path>, st: &Style, all: bool) -> String {
     let c = &s.catalog;
     let f = filter.map(|f| f.to_ascii_lowercase());
     let hit = |x: &str| f.as_deref().is_none_or(|f| x.to_ascii_lowercase().contains(f));
@@ -155,7 +168,14 @@ pub fn render_styled(s: &Setup, filter: Option<&str>, keys: &Keys, home: Option<
     for p in c.providers.iter().filter(|p| p.chats()) {
         let models: Vec<_> = c.models.iter().filter(|m| m.provider == p.id && !m.stt).collect();
         let p_hit = hit(&p.id) || hit(&p.name);
-        let shown: Vec<_> = models.iter().filter(|m| p_hit || hit(&m.name())).collect();
+        let mut shown: Vec<_> = models.iter().filter(|m| p_hit || hit(&m.name())).collect();
+        // BISE-294, the /model popup's rule: a provider that cannot run
+        // a turn now keeps its line (where its key comes from) but its
+        // models wait for --all
+        let runs = all || keys.ready(p);
+        if !runs {
+            shown.clear();
+        }
         if !p_hit && shown.is_empty() {
             continue;
         }
@@ -173,15 +193,17 @@ pub fn render_styled(s: &Setup, filter: Option<&str>, keys: &Keys, home: Option<
             let mark = if m.source == Source::Config { "  (config)" } else { "" };
             o.push_str(&format!("  {:<52} {}{}\n", m.name(), st.dim(&caps_text(&r)), st.faint(mark)));
         }
-        let base = Resolved {
-            caps: c.provider_caps(p),
-            ..c.resolve(&format!("{}/-", p.id))
-        };
-        o.push_str(&format!("  {} {}\n", st.faint(&format!("{:<52}", format!("{}/<any other>", p.id))), st.dim(&caps_text(&base))));
+        if runs {
+            let base = Resolved {
+                caps: c.provider_caps(p),
+                ..c.resolve(&format!("{}/-", p.id))
+            };
+            o.push_str(&format!("  {} {}\n", st.faint(&format!("{:<52}", format!("{}/<any other>", p.id))), st.dim(&caps_text(&base))));
+        }
     }
-    listed |= voice_list(st, &mut o, c, &hit, keys, home);
+    listed |= voice_list(st, &mut o, c, &hit, keys, home, all);
     if let (Some(f), false) = (filter, listed) {
-        o.push_str(&format!("\n{}\n", st.ask(&format!("no provider or model matches '{}' ({} models lists them all)", f, CLI))));
+        o.push_str(&format!("\n{}\n", st.ask(&format!("no provider or model matches '{}' among the ready providers ({} models --all lists every one)", f, CLI))));
     }
     if !c.warnings.is_empty() {
         o.push('\n');
@@ -194,13 +216,15 @@ pub fn render_styled(s: &Setup, filter: Option<&str>, keys: &Keys, home: Option<
 
 fn usage() -> String {
     format!(
-        "{cli} models [filter]: the models bise knows
+        "{cli} models [filter] [--all]: the models bise knows
 
-lists the providers and models (built in, plus config.toml's
-[providers.<id>] and [models.\"<provider>/<model>\"]), where each
-provider's key comes from, the models in use (model, agent_model,
-small_model) and the voice input's providers ('voice' as the filter
-lists only them). any \"<provider>/<model>\" works, listed or not.",
+lists the models of the providers that can run a turn now (built in,
+plus config.toml's [providers.<id>] and [models.\"<provider>/<model>\"]),
+where each provider's key comes from, the models in use (model,
+agent_model, small_model) and the voice input's providers ('voice' as
+the filter lists only them). --all lists every provider's models, the
+keyless ones too (their line still says where their key comes from).
+any \"<provider>/<model>\" works, listed or not.",
         cli = CLI
     )
 }
@@ -209,12 +233,14 @@ lists only them). any \"<provider>/<model>\" works, listed or not.",
 /// the exit code.
 pub fn main(args: &[String], paths: &crate::auth_cli::Paths) -> i32 {
     let mut filter = None;
+    let mut all = false;
     for a in args {
         match a.as_str() {
             "-h" | "--help" => {
                 println!("{}", usage());
                 return 0;
             }
+            "--all" => all = true,
             s if s.starts_with('-') || filter.is_some() => {
                 eprintln!("{}", usage());
                 return 2;
@@ -231,7 +257,7 @@ pub fn main(args: &[String], paths: &crate::auth_cli::Paths) -> i32 {
     let files = EnvFile::read_all(&paths.env_files);
     let env = |k: &str| std::env::var(k).ok();
     let keys = Keys { env: &env, store: &store, files: &files };
-    print!("{}", render_styled(&setup, filter.as_deref(), &keys, paths.home.as_deref(), &st));
+    print!("{}", render_styled(&setup, filter.as_deref(), &keys, paths.home.as_deref(), &st, all));
     println!("\n{} {}", st.dim("config:"), crate::auth::tilde(&paths.config, paths.home.as_deref()));
     0
 }

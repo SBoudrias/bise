@@ -13,7 +13,7 @@ import type { Agent } from '@/proto';
 import { useApprovals, useModels, useStore } from '@/store';
 import { useRouter } from '@/app/router';
 import { modelOrSetup } from '@/settings';
-import { effortsFor, modelGroups, modelOf, setEffort } from '@/agents/actions';
+import { effortsFor, modelOf, readyGroups, setEffort } from '@/agents/actions';
 import { modeSentence, modeWords, modelWords } from './tools';
 import { composer } from '../proto/words.gen';
 
@@ -111,7 +111,7 @@ export function ModelTool({ project, a }: { project: string; a: Agent }) {
       },
     });
   };
-  const groups = modelGroups(models)
+  const groups = readyGroups(models)
     .filter((g) => g.head !== 'aliases')
     .map((g) => ({
       id: g.head,

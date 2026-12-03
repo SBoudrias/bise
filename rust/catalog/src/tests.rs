@@ -675,7 +675,7 @@ fn the_listing_shows_keys_choices_and_warnings() {
     let mut store = crate::auth::Store::default();
     store.set("groq", "gsk-secret-1");
     let keys = crate::auth::Keys { env: &env, store: &store, files: &[] };
-    let out = cli::render(&s, None, &keys, None);
+    let out = cli::render(&s, None, &keys, None, false);
     assert!(out.contains("model        anthropic/claude-sonnet-5-5  (config; listed)"), "{out}");
     assert!(out.contains("agent_model  work/x  (config; not listed: work's defaults)"), "{out}");
     assert!(out.contains("key: env ANTHROPIC_API_KEY"), "{out}");
@@ -686,18 +686,38 @@ fn the_listing_shows_keys_choices_and_warnings() {
     assert!(out.contains("not usable yet (BISE-149)"), "{out}");
     assert!(out.contains("from config.toml"), "{out}");
     assert!(out.contains("warning: config.toml: models.\"z\""), "{out}");
-    // a filter keeps matching providers and models
-    let out = cli::render(&s, Some("gpt-oss"), &keys, None);
-    assert!(out.contains("groq/openai/gpt-oss-120b") && out.contains("cerebras/gpt-oss-120b"), "{out}");
+    // BISE-294, the /model popup's rule: a model row is one a turn
+    // can run — anthropic (env key) and groq (auth.json) are ready,
+    // the keyless providers keep their line (where their key comes
+    // from) but their models wait for --all, and a sign-in provider
+    // without bise's own sign-in says so
+    assert!(out.contains("anthropic/claude-opus-5-5"), "{out}");
+    assert!(out.contains("groq/openai/gpt-oss-120b"), "{out}");
+    for keyless in ["openai/gpt-6-astra", "chatgpt/gpt-6-astra", "mistral/mistral-medium-latest", "cerebras/gpt-oss-120b", "work/z"] {
+        assert!(!out.contains(keyless), "{keyless}: a keyless provider's models wait for --all: {out}");
+    }
+    assert!(out.contains("anthropic  Anthropic · anthropic · key: env ANTHROPIC_API_KEY"), "{out}");
+    assert!(out.contains("chatgpt  ChatGPT · openai-responses · no sign-in yet ('bise login chatgpt')"), "{out}");
+    // --all restores every provider's models
+    let out = cli::render(&s, None, &keys, None, true);
+    assert!(out.contains("chatgpt/gpt-6.1-sol") && out.contains("openai/gpt-6-astra"), "{out}");
+    assert!(out.contains("anthropic/claude-fable-5-1"), "{out}");
+    // a filter keeps matching providers and models (the ready ones only)
+    let out = cli::render(&s, Some("gpt-oss"), &keys, None, false);
+    assert!(out.contains("groq/openai/gpt-oss-120b"), "{out}");
+    assert!(!out.contains("cerebras/gpt-oss-120b"), "{out}");
     assert!(!out.contains("anthropic/claude-opus-5-5"), "{out}");
     assert!(!out.contains("no provider or model matches"), "{out}");
+    // --all: the keyless matches come back
+    let out = cli::render(&s, Some("gpt-oss"), &keys, None, true);
+    assert!(out.contains("cerebras/gpt-oss-120b"), "{out}");
     // qa-explore D: a filter with no match says so
-    let out = cli::render(&s, Some("zzz"), &keys, None);
+    let out = cli::render(&s, Some("zzz"), &keys, None, false);
     assert!(out.contains("no provider or model matches 'zzz'"), "{out}");
     let s = setup("model = \"nowhere/x\"\n");
     let empty = crate::auth::Store::default();
     let keys = crate::auth::Keys { env: &no_env, store: &empty, files: &[] };
-    assert!(cli::render(&s, None, &keys, None).contains("unknown provider 'nowhere'"));
+    assert!(cli::render(&s, None, &keys, None, false).contains("unknown provider 'nowhere'"));
 }
 
 #[test]
@@ -926,24 +946,30 @@ fn voice_entries_stay_out_of_the_chat_list_and_the_handoff() {
     let env = |k: &str| (k == "MISTRAL_API_KEY").then(|| "m".to_string());
     let store = crate::auth::Store::default();
     let keys = crate::auth::Keys { env: &env, store: &store, files: &[] };
-    let out = cli::render(&s, None, &keys, None);
+    let out = cli::render(&s, None, &keys, None, false);
     assert!(out.contains("voice        mistral/voxtral-mini-transcribe-3  (default; listed)"), "{out}");
     assert!(!out.contains("voxtral-mini-latest"), "{out}");
     assert!(out.contains("language auto"), "{out}");
     let (chat, voice) = out.split_once("\nvoice (speech to text").unwrap();
     assert!(!chat.contains("whisper") && !chat.contains("elevenlabs  ElevenLabs"), "{chat}");
+    // BISE-294: the ready provider's models (mistral keyed), the
+    // keyless ones' line — where their key comes from — without them
     for l in [
         "  mistral  Mistral · mistral · key: env MISTRAL_API_KEY",
         "    mistral/voxtral-mini-transcribe-3",
         "  elevenlabs  ElevenLabs · elevenlabs · no key (ELEVENLABS_API_KEY or 'bise login elevenlabs')",
-        "    deepgram/nova-3",
-        "    groq/whisper-large-v3-turbo",
     ] {
         assert!(voice.contains(l), "{l}: {voice}");
     }
+    for hidden in ["deepgram/nova-3", "groq/whisper-large-v3-turbo", "openai/gpt-4o-transcribe"] {
+        assert!(!out.contains(hidden), "{hidden}: a keyless voice provider's models wait for --all: {out}");
+    }
+    // --all: every voice provider's models
+    let out = cli::render(&s, None, &keys, None, true);
+    assert!(out.contains("deepgram/nova-3") && out.contains("groq/whisper-large-v3-turbo"), "{out}");
     // 'voice' as the filter: only the voice providers
-    let out = cli::render(&s, Some("voice"), &keys, None);
-    assert!(out.contains("openai/gpt-4o-transcribe") && !out.contains("anthropic  Anthropic"), "{out}");
+    let out = cli::render(&s, Some("voice"), &keys, None, false);
+    assert!(!out.contains("anthropic  Anthropic"), "{out}");
     // elevenlabs and deepgram take a key through 'bise login'
     assert!(crate::auth_cli::check_provider(&s.catalog, "deepgram").is_ok());
 }
